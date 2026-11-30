@@ -1,8 +1,8 @@
-// Code.gs VERSION v1.70 (keep this line first; bump with var VERSION below)
+// Code.gs VERSION v1.71 (keep this line first; bump with var VERSION below)
 /* EcoOils Mentari - Security Patrol backend (Google Apps Script)
    Paste into Extensions > Apps Script of the "EcoOils Patrol Log" Google Sheet.
    Do NOT upload this file to GitHub (it holds the guard list). */
-var VERSION = 'v1.70';
+var VERSION = 'v1.71';
 var OFF = 7 * 3600000;      // Jakarta (WIB), no daylight saving
 var RMS = 2 * 3600000;      // one round = 2 hours
 var RSHIFT = 7 * 3600000;   // rounds start at 07:00 (shift change); the 'date' of a round is the day that started at 07:00, so a night round belongs to the date it started
@@ -546,7 +546,7 @@ function cached_(key, ttl, fn, fresh) {
 }
 function cfgVer_() { return String(VERSION); }
 var CACHE_TTL = {a_stats: 60, a_missed: 60, a_obsdb: 60, a_chk: 30, a_history: 60, a_live: 15, d_dash: 20, d_gps: 60, d_obs_list: 20, d_hk_list: 20, d_eq_get: 30};
-var CACHE_BUST = {obs: 1, hk_done: 1, d_obs_close: 1, d_hk_save: 1, d_hk_verify: 1, d_eq_save: 1, d_hold: 1, d_clock: 1, d_plan_set: 1, d_add: 1, d_active: 1, d_danru: 1, d_reset: 1, a_config: 1, a_points: 1, a_calibrate: 1, a_radius: 1, a_ts_danru: 1, clockin: 1, video: 1};
+var CACHE_BUST = {obs: 1, hk_done: 1, d_obs_close: 1, d_hk_save: 1, d_hk_verify: 1, d_eq_save: 1, d_hold: 1, d_clock: 1, d_plan_set: 1, d_add: 1, d_active: 1, d_danru: 1, d_role: 1, d_reset: 1, a_config: 1, a_points: 1, a_calibrate: 1, a_radius: 1, a_ts_danru: 1, clockin: 1, video: 1};
 function cacheKey_(a, b) {
   var o = {}; Object.keys(b).sort().forEach(function (k) { if (k !== 'pin' && k !== 'gp' && k !== 'fresh' && k !== 'action') o[k] = b[k]; });
   return a + '|' + (b.pin ? 'A' : 'D') + '|' + JSON.stringify(o);
@@ -1651,14 +1651,25 @@ function team_(a, b) {
   var t = find(b.name);
   if (!t) return {ok: false, err: 'unknown_guard'};
   /* Only the admin may touch a Danru account (a Danru cannot take over a colleague's login). */
-  if (t.danru && !adm) return {ok: false, err: 'danru_locked'};
+  var promo = a === 'd_role' && (t.role === 'Shift Supervisor' || t.role === 'Squad Leader');   /* v1.71: a Danru may re-grade or undo a Shift Supervisor / Squad Leader he promoted */
+  if (t.danru && !adm && !promo) return {ok: false, err: 'danru_locked'};
   if (a === 'd_reset') return {ok: true, name: t.name, pin: setPin(t)};
-  if (a === 'd_role') {   /* v1.68: Danru / Admin change a guard's job title (label only; the team-access star stays Admin-only) */
+  if (a === 'd_role') {   /* v1.71: only the Danru (or Admin) changes job titles. Shift Supervisor / Squad Leader = team access (the Danru app) is granted with the title and removed when set back to Security Guard. Admin gets an email each time. */
+    if (!adm && !(me && me.role === 'Danru')) return {ok: false, err: 'auth'};
     var roles = ['Security Guard', 'Shift Supervisor', 'Squad Leader'].concat(adm ? ['Army', 'Danru'] : []), nr = String(b.role || '').trim();
     if (roles.indexOf(nr) < 0) return {ok: false, err: 'bad_role'};
     if (me && me.name === t.name) return {ok: false, err: 'self'};
+    var was = t.role, wasAcc = t.danru, lead = nr === 'Shift Supervisor' || nr === 'Squad Leader' || nr === 'Danru';
     sh.getRange(t.row, 2).setValue(nr);
-    return {ok: true, role: nr};
+    if (lead) sh.getRange(t.row, 5).setValue('Yes'); else if (nr === 'Security Guard') sh.getRange(t.row, 5).setValue('No');
+    var acc = lead ? true : (nr === 'Security Guard' ? false : wasAcc);
+    if (was !== nr || wasAcc !== acc) {
+      try {
+        MailApp.sendEmail({to: cfg_('NOTIFY_EMAIL', 'Ignatius.Ambrosio@ecooils.com.my'), subject: 'EcoOils Patrol: role change ' + t.name + ' / Perubahan jabatan',
+          htmlBody: both_('<p>' + esc_(t.name) + ': ' + esc_(was) + ' &rarr; ' + esc_(nr) + '<br>Changed by: ' + esc_(adm ? 'Admin' : me.name) + '<br>Team access (Danru app): ' + (acc ? 'ON' : 'OFF') + '</p>', '<p>' + esc_(t.name) + ': ' + esc_(was) + ' &rarr; ' + esc_(nr) + '<br>Diubah oleh: ' + esc_(adm ? 'Admin' : me.name) + '<br>Akses tim (aplikasi Danru): ' + (acc ? 'AKTIF' : 'MATI') + '</p>')});
+      } catch (e) { }
+    }
+    return {ok: true, role: nr, access: acc};
   }
   if (a === 'd_active') {
     if (me && me.name === t.name) return {ok: false, err: 'self'};
