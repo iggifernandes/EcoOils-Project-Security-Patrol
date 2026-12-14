@@ -1,8 +1,8 @@
-// Code.gs VERSION v1.71 (keep this line first; bump with var VERSION below)
+// Code.gs VERSION v1.72 (keep this line first; bump with var VERSION below)
 /* EcoOils Mentari - Security Patrol backend (Google Apps Script)
    Paste into Extensions > Apps Script of the "EcoOils Patrol Log" Google Sheet.
    Do NOT upload this file to GitHub (it holds the guard list). */
-var VERSION = 'v1.71';
+var VERSION = 'v1.72';
 var OFF = 7 * 3600000;      // Jakarta (WIB), no daylight saving
 var RMS = 2 * 3600000;      // one round = 2 hours
 var RSHIFT = 7 * 3600000;   // rounds start at 07:00 (shift change); the 'date' of a round is the day that started at 07:00, so a night round belongs to the date it started
@@ -225,6 +225,7 @@ function radiusFromScans_(apply) {
 function previewRadius() { return radiusFromScans_(false); }
 function applyRadius() { return radiusFromScans_(true); }
 function setupTriggers() {
+  CFGM_ = null; applyRounds_();
   ScriptApp.getProjectTriggers().forEach(function (t) {
     var h = t.getHandlerFunction();
     if (h === 'roundCheck' || h === 'dailySummary' || h === 'weeklyGps') ScriptApp.deleteTrigger(t);
@@ -232,6 +233,7 @@ function setupTriggers() {
   ROUNDS.forEach(function (rd) { var h = rd[1] % 24; ScriptApp.newTrigger('roundCheck').timeBased().atHour(h).nearMinute(5).everyDays(1).inTimezone(TZ).create(); });
   ScriptApp.newTrigger('dailySummary').timeBased().atHour(7).nearMinute(10).everyDays(1).inTimezone(TZ).create();
   ScriptApp.newTrigger('weeklyGps').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(18).nearMinute(0).inTimezone(TZ).create();
+  Logger.log('Rounds on: ' + ROUNDS.map(function (x, i) { return rlabel_(i); }).join(', '));
   Logger.log('Triggers created: 1 weekly GPS report on Sunday about 18:00 (for the Monday morning discussion with the Danru), 9 round checks, 5 minutes after each round ends (10:05, 12:05, 14:05, 18:05, 20:05, 22:05, 02:05, 04:05, 06:05 Jakarta time) and 1 daily summary at about 07:10.');
 }
 /* Delivery check, run from the editor. Logs who is on the lists, the daily mail quota left, the installed triggers, then sends ONE plain test email to EACH address separately, so a failing address shows by name in the log. */
@@ -272,7 +274,16 @@ function hav_(a, b, c, d) {
 }
 /* Patrol rounds (owner schedule 20 Oct 2026). Hours counted from 00:00 of the round's date; 24 and up = the next morning, so a night round belongs to the date the shift started.
    Morning 08-10, 10-12, 12-14; Afternoon 16-18, 18-20, 20-22; Night 00-02, 02-04, 04-06. Between rounds there is no patrol: a scan then is recorded (flag OFF_ROUND) but counts for no round. */
-var ROUNDS = [[8, 10], [10, 12], [12, 14], [16, 18], [18, 20], [20, 22], [24, 26], [26, 28], [28, 30]];
+var ROUNDS_ALL = [[8, 10], [10, 12], [12, 14], [16, 18], [18, 20], [20, 22], [24, 26], [26, 28], [28, 30]];
+var ROUNDS = ROUNDS_ALL.slice();
+/* v1.72: Config ROUNDS_OFF = comma list of START hours (Jakarta, 24 h) of rounds that are switched off, e.g. 8,10,12,16 = no morning rounds and no 16-18. Night rounds start at 0, 2, 4. Empty = all 9 rounds. A round that is off behaves like a gap: no patrol, no missed points, no email. */
+function applyRounds_() {
+  var off = String(cfg_('ROUNDS_OFF', '')).split(',').map(function (x) { return x.trim(); }).filter(String).map(Number);
+  var want = ROUNDS_ALL.filter(function (r) { return off.indexOf(r[0] % 24) < 0; });
+  if (!want.length) want = ROUNDS_ALL.slice();
+  ROUNDS.length = 0;
+  want.forEach(function (r) { ROUNDS.push(r); });
+}
 function rlabel_(i) { var a = ROUNDS[i]; return p2_(a[0] % 24) + ':00-' + p2_(a[1] % 24) + ':00'; }
 function roundBy_(date, idx) {
   var day = Date.parse(date + 'T00:00:00Z'), a = ROUNDS[idx];
@@ -558,7 +569,7 @@ function route_(b) {
   return res;
 }
 function route2_(b) {
-  CFGM_ = null; ROSM_ = null; SCANM_ = {};
+  CFGM_ = null; ROSM_ = null; SCANM_ = {}; applyRounds_();
   var a = String(b.action || '');
   if (a === 'ping') return {ok: true, version: VERSION};
   var ae = adminEmailRoute_(a, b); if (ae) return ae;   /* v1.62: Admin 'Forgot PIN' by email (these two actions need no PIN) */
@@ -1349,6 +1360,7 @@ function gpsWeekHtml_(L, rep, owner) {
   return h;
 }
 function weeklyGps() {
+  CFGM_ = null; applyRounds_();
   var to = ymdhms_(Date.now()).slice(0, 10), fromD = ymdhms_(Date.now() - 6 * 86400000).slice(0, 10);
   var rep = gpsWeek_(fromD, to), foot = '<p style="color:#666;margin-top:14px">EcoOils Mentari Security Patrol / Patroli Keamanan ' + VERSION + '</p>';
   var subj = 'Weekly GPS check / Pemeriksaan GPS mingguan ' + fromD + ' - ' + to + ': ' + rep.totals.outside + ' outside / di luar';
@@ -2170,6 +2182,7 @@ function roundHtml_(L, r, pts, missed, hi, flagged, photos, owner) {
   return h;
 }
 function roundCheck() {
+  CFGM_ = null; applyRounds_();
   var r = lastEnded_(Date.now());
   if (!r) return;
   var lastKey = r.date + '|' + r.idx;
@@ -2223,6 +2236,7 @@ function dailyHtml_(L, y, tr, top, missCount, flagList, phTaken, phReq) {
   return h + flagHtml_(flagList, L);
 }
 function dailySummary() {
+  CFGM_ = null; applyRounds_();
   var y = new Date(Date.parse(roundAt_(Date.now()).opDate + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10); /* the last finished 07:00-07:00 day */
   var pts = points_(true), rows = scans_(3000), tr = '', missCount = {}, flagList = [], totalMissed = 0, phTaken = 0, phReq = 0;
   for (var i = 0; i < ROUNDS.length; i++) {
@@ -2492,4 +2506,31 @@ function gateAudit_(a, b, me) {
   if (!d) return {ok: false, err: 'gate_down'};
   if (!d.ok) return {ok: false, err: d.err === 'action' ? 'gate_old' : (d.err || 'gate_down'), by: d.by || ''};
   return {ok: true, inconsistency: !!d.inconsistency};
+}
+
+/* ===== v1.72: BLOCK B MONITORING (day rounds off, only Block B points) =====
+   Run blockBOnly() ONCE from the editor: only the Block B points stay Active (list BLOCKB_POINTS), rounds 08-10, 10-12, 12-14 and 16-18 are switched off
+   (Config ROUNDS_OFF = 8,10,12,16), and the triggers are recreated for the rounds that remain (18-20, 20-22, 00-02, 02-04, 04-06).
+   Run allPointsOn() to undo: every point Active again, all 9 rounds on, triggers recreated. Change BLOCKB_POINTS below if the Block B list changes. */
+var BLOCKB_POINTS = [5, 7, 8, 9, 10, 11, 46];
+function setPointsActive_(keep) {
+  var sh = sh_('Points'), n = sh.getLastRow(), on = 0, off = 0;
+  if (n < 2) return;
+  var v = sh.getRange(2, 2, n - 1, 1).getValues(), act = [];
+  v.forEach(function (r) { var yes = !keep || keep.indexOf(Number(r[0])) >= 0; act.push([yes ? 'Yes' : 'No']); if (yes) on++; else off++; });
+  sh.getRange(2, 8, n - 1, 1).setValues(act);
+  cacheBust_();
+  Logger.log('Points active: ' + on + ', inactive: ' + off);
+}
+function blockBOnly() {
+  setPointsActive_(BLOCKB_POINTS);
+  setCfg_('ROUNDS_OFF', '8,10,12,16');
+  setupTriggers();
+  Logger.log('BLOCK B MODE ON. Active points: ' + BLOCKB_POINTS.join(', ') + '. Rounds off: 08-10, 10-12, 12-14, 16-18.');
+}
+function allPointsOn() {
+  setPointsActive_(null);
+  setCfg_('ROUNDS_OFF', '');
+  setupTriggers();
+  Logger.log('ALL POINTS ON. All 9 rounds on.');
 }
