@@ -1,0 +1,20 @@
+const m=require('./mock.js');
+m.ctx.makeDanruPins();const dp={};m.ctx.logs.filter(l=>l.startsWith('DANRU PIN')).forEach(l=>{const x=l.match(/DANRU PIN\s+(.*?)\s+=\s+(\d{6})/);dp[x[1]]=x[2]});
+let fails=0;const ok=(c,t)=>{console.log((c?'PASS ':'FAIL ')+t);if(!c)fails++};
+m.ctx.setCfg_('NOTIFY_EMAIL','owner@example.com,irsan@example.com');m.ctx.setCfg_('DANRU_EMAIL','irsan@example.com');
+const run=()=>{m.ctx.mails.length=0;delete m.props.LAST_RC;m.ctx.roundCheck();m.ctx.dailySummary();m.ctx.weeklyGps();m.ctx.testEmail();return m.ctx.mails.length};
+ok(run()>0,'switch not set: emails go out ('+m.ctx.mails.length+')');
+m.ctx.emailsOff();
+ok(m.ctx.cfg_('EMAILS_OFF','no')==='yes','emailsOff() sets Config EMAILS_OFF = yes');
+ok(run()===0,'EMAILS_OFF = yes: round, daily, weekly GPS and test emails all suppressed ('+m.ctx.mails.length+')');
+m.ctx.mails.length=0;
+const r=m.call({action:'d_role',gp:dp['Muhammad Irsan'],name:'Nobody Here',role:'Shift Supervisor'});
+m.ctx.missedCatchUp&&m.ctx.missedCatchUp();
+ok(m.ctx.mails.length===0,'role change and catch-up emails also suppressed');
+// Admin PIN reset email must still work
+m.ctx.mails.length=0;
+const f=m.call({action:'a_forgot'});
+ok(f.ok===true&&m.ctx.mails.length===1&&/set a new Admin PIN/.test(m.ctx.mails[0].subject),'Admin PIN reset link is STILL emailed (access recovery): '+JSON.stringify(f));
+m.ctx.emailsOn();
+ok(m.ctx.cfg_('EMAILS_OFF','no')==='no'&&run()>0,'emailsOn() restores emails');
+console.log(fails?'FAILED':'ALL PASSED');process.exit(fails?1:0);

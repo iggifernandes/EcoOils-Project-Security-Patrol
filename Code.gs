@@ -1,8 +1,8 @@
-// Code.gs VERSION v1.72 (keep this line first; bump with var VERSION below)
+// Code.gs VERSION v1.73 (keep this line first; bump with var VERSION below)
 /* EcoOils Mentari - Security Patrol backend (Google Apps Script)
    Paste into Extensions > Apps Script of the "EcoOils Patrol Log" Google Sheet.
    Do NOT upload this file to GitHub (it holds the guard list). */
-var VERSION = 'v1.72';
+var VERSION = 'v1.73';
 var OFF = 7 * 3600000;      // Jakarta (WIB), no daylight saving
 var RMS = 2 * 3600000;      // one round = 2 hours
 var RSHIFT = 7 * 3600000;   // rounds start at 07:00 (shift change); the 'date' of a round is the day that started at 07:00, so a night round belongs to the date it started
@@ -1365,9 +1365,9 @@ function weeklyGps() {
   var rep = gpsWeek_(fromD, to), foot = '<p style="color:#666;margin-top:14px">EcoOils Mentari Security Patrol / Patroli Keamanan ' + VERSION + '</p>';
   var subj = 'Weekly GPS check / Pemeriksaan GPS mingguan ' + fromD + ' - ' + to + ': ' + rep.totals.outside + ' outside / di luar';
   var all = cfg_('NOTIFY_EMAIL', 'Ignatius.Ambrosio@ecooils.com.my').split(',').map(function (x) { return x.trim(); }).filter(String);
-  if (all.length) MailApp.sendEmail({to: all[0], subject: subj, htmlBody: both_(gpsWeekHtml_('en', rep, true), gpsWeekHtml_('id', rep, true)) + foot});
+  if (all.length) mail_({to: all[0], subject: subj, htmlBody: both_(gpsWeekHtml_('en', rep, true), gpsWeekHtml_('id', rep, true)) + foot});
   var dr = String(cfg_('DANRU_EMAIL', '')).split(',').map(function (x) { return x.trim(); }).filter(String);
-  if (dr.length) MailApp.sendEmail({to: dr.join(','), subject: subj, htmlBody: both_(gpsWeekHtml_('en', rep, false), gpsWeekHtml_('id', rep, false)) + foot});
+  if (dr.length) mail_({to: dr.join(','), subject: subj, htmlBody: both_(gpsWeekHtml_('en', rep, false), gpsWeekHtml_('id', rep, false)) + foot});
 }
 
 /* ---------- Security building check (Danru / Shift Supervisor inspect, guards act) and equipment check (owner 26 Oct 2026) ---------- */
@@ -1677,7 +1677,7 @@ function team_(a, b) {
     var acc = lead ? true : (nr === 'Security Guard' ? false : wasAcc);
     if (was !== nr || wasAcc !== acc) {
       try {
-        MailApp.sendEmail({to: cfg_('NOTIFY_EMAIL', 'Ignatius.Ambrosio@ecooils.com.my'), subject: 'EcoOils Patrol: role change ' + t.name + ' / Perubahan jabatan',
+        mail_({to: cfg_('NOTIFY_EMAIL', 'Ignatius.Ambrosio@ecooils.com.my'), subject: 'EcoOils Patrol: role change ' + t.name + ' / Perubahan jabatan',
           htmlBody: both_('<p>' + esc_(t.name) + ': ' + esc_(was) + ' &rarr; ' + esc_(nr) + '<br>Changed by: ' + esc_(adm ? 'Admin' : me.name) + '<br>Team access (Danru app): ' + (acc ? 'ON' : 'OFF') + '</p>', '<p>' + esc_(t.name) + ': ' + esc_(was) + ' &rarr; ' + esc_(nr) + '<br>Diubah oleh: ' + esc_(adm ? 'Admin' : me.name) + '<br>Akses tim (aplikasi Danru): ' + (acc ? 'AKTIF' : 'MATI') + '</p>')});
       } catch (e) { }
     }
@@ -2095,7 +2095,7 @@ function gpsTrace() {
   if (!target.length) html += '<p>No scans found for "' + esc_(gname) + '" in this period (set Config TRACE_GUARD).</p>';
   html += '<p><b>How to read the comparison:</b> if only this guard has a high accuracy figure (worse than 50 m) and the other columns look normal for the rest, the cause is his phone settings (precise location off, battery saver). If his positions repeat the same spot (high Same spot %, small Spread) while the points scanned are far apart, the scans were made from one place. A selfie gap well above the others (over 120 s) means he went to the point after scanning. Talk first, decide after.</p>';
   var to = cfg_('NOTIFY_EMAIL', 'Ignatius.Ambrosio@ecooils.com.my').split(',')[0].trim();
-  try { MailApp.sendEmail({to: to, subject: 'EcoOils Patrol: GPS trace ' + from + ' (' + target.length + ' guard focus)', htmlBody: html}); Logger.log('Trace emailed to ' + to); } catch (e) { Logger.log('Email FAILED: ' + e); }
+  try { mail_({to: to, subject: 'EcoOils Patrol: GPS trace ' + from + ' (' + target.length + ' guard focus)', htmlBody: html}); Logger.log('Trace emailed to ' + to); } catch (e) { Logger.log('Email FAILED: ' + e); }
 }
 function sendTo_(subject, htmlFull, htmlQuiet) {
   var lst = function (k) { return String(cfg_(k, '')).split(',').map(function (x) { return x.trim(); }).filter(String); };
@@ -2104,13 +2104,13 @@ function sendTo_(subject, htmlFull, htmlQuiet) {
   var seen = {}, rest = [];
   seen[all[0].toLowerCase()] = 1;
   all.slice(1).concat(lst('DANRU_EMAIL')).forEach(function (a) { var k = a.toLowerCase(); if (!seen[k]) { seen[k] = 1; rest.push(a); } }); /* the Danru gets the round and daily emails too */
-  if (!quiet_() || htmlQuiet === undefined) { MailApp.sendEmail({to: [all[0]].concat(rest).join(','), subject: subject, htmlBody: htmlFull}); return; }
-  MailApp.sendEmail({to: all[0], subject: subject, htmlBody: htmlFull});
-  if (htmlQuiet && rest.length) MailApp.sendEmail({to: rest.join(','), subject: subject, htmlBody: htmlQuiet});
+  if (!quiet_() || htmlQuiet === undefined) { mail_({to: [all[0]].concat(rest).join(','), subject: subject, htmlBody: htmlFull}); return; }
+  mail_({to: all[0], subject: subject, htmlBody: htmlFull});
+  if (htmlQuiet && rest.length) mail_({to: rest.join(','), subject: subject, htmlBody: htmlQuiet});
 }
 function send_(subject, html) {
   var to = cfg_('NOTIFY_EMAIL', 'Ignatius.Ambrosio@ecooils.com.my');
-  MailApp.sendEmail({to: to, subject: subject, htmlBody: html});
+  mail_({to: to, subject: subject, htmlBody: html});
 }
 function both_(enHtml, idHtml) {
   return '<div style="font-family:Arial,sans-serif;font-size:14px">' + enHtml + '<hr style="margin:18px 0;border:0;border-top:2px solid #999">' + idHtml + '</div>';
@@ -2226,7 +2226,7 @@ function missedCatchUp() {
   if (!to.length) { Logger.log('No Danru address: add DANRU_EMAIL to Config'); return; }
   var head = '<p><b>Missed points since / Titik terlewat sejak ' + from + ' (' + n + ' rounds / putaran)</b></p>';
   var body = tot ? parts.en + '<hr style="margin:18px 0;border:0;border-top:2px solid #999">' + parts.id : '<p>No missed points in these rounds. / Tidak ada titik terlewat pada putaran ini.</p>';
-  MailApp.sendEmail({to: to.join(','), subject: 'Missed points since / Titik terlewat sejak ' + from + ': ' + tot, htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px">' + head + body + '</div><p style="color:#666;margin-top:14px">EcoOils Mentari Security Patrol / Patroli Keamanan ' + VERSION + '</p>'});
+  mail_({to: to.join(','), subject: 'Missed points since / Titik terlewat sejak ' + from + ': ' + tot, htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px">' + head + body + '</div><p style="color:#666;margin-top:14px">EcoOils Mentari Security Patrol / Patroli Keamanan ' + VERSION + '</p>'});
   Logger.log('Sent to ' + to.join(',') + ': ' + n + ' rounds, ' + tot + ' missed points');
 }
 function dailyHtml_(L, y, tr, top, missCount, flagList, phTaken, phReq) {
@@ -2484,7 +2484,7 @@ function mtMail_(v, blob) {
   var opt = {to: cfg_('NOTIFY_EMAIL', 'Ignatius.Ambrosio@ecooils.com.my'), subject: 'EcoOils Patrol: ' + v.typeEn + ' ' + v.date + ' / ' + v.typeId + ' - ' + v.invited + ' invited, ' + v.present + ' present',
     htmlBody: both_(body('en'), body('id'))};
   if (blob) opt.attachments = [blob];
-  MailApp.sendEmail(opt);
+  mail_(opt);
 }
 
 
@@ -2534,3 +2534,14 @@ function allPointsOn() {
   setupTriggers();
   Logger.log('ALL POINTS ON. All 9 rounds on.');
 }
+
+/* v1.73 MASTER EMAIL SWITCH. Config EMAILS_OFF = yes stops every Patrol email (round, daily, weekly GPS, meetings, role change, catch-up, trace, test).
+   Kept on purpose: the Admin PIN reset link and 'PIN was changed' notice (access recovery) and the mailCheck() diagnostic. Data is still logged. */
+function emailsOff_() { return String(cfg_('EMAILS_OFF', 'no')).toLowerCase() === 'yes'; }
+function mail_(opt) {
+  if (emailsOff_()) { Logger.log('Email suppressed (Config EMAILS_OFF = yes): ' + (opt && opt.subject)); return; }
+  MailApp.sendEmail(opt);
+}
+function setEmails_(off) { CFGM_ = null; setCfg_('EMAILS_OFF', off ? 'yes' : 'no'); cacheBust_(); }
+function emailsOff() { setEmails_(true); Logger.log('ALL PATROL EMAILS OFF. (Admin PIN reset link still works.) Run emailsOn to switch them back on.'); }
+function emailsOn() { setEmails_(false); Logger.log('Patrol emails ON again.'); }
